@@ -1,0 +1,10 @@
+{
+  "id": "com.local.tvdrop",
+  "version": "0.6.0",
+  "vendor": "local",
+  "type": "web",
+  "main": "index.html",
+  "title": "TV Drop",
+  "icon": "icon.png",
+  "disableBackHistoryAPI": true
+}

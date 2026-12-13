@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>TV Drop</title>
+<!-- Built for the webOS 5 browser (Chromium 68): no CSS inset, aspect-ratio, flex gap or backdrop-filter. -->
+<style>
+  :root {
+    --bg: #07080b;
+    --ink: #f3f1ec;
+    --muted: #9aa0a8;
+    --dim: #5f656e;
+    --accent: #ffb547;
+    --card-w: 384px;
+    --card-h: 216px;
+    --card-gap: 28px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; background: var(--bg); color: var(--ink); overflow: hidden;
+    font-family: "LG Smart UI", "Helvetica Neue", Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+
+  /* ---------- backdrop ---------- */
+  .backdrop { position: absolute; top: -60px; left: -60px; width: 2040px; height: 1200px; background-size: cover; background-position: center;
+    filter: blur(28px) saturate(1.2) brightness(.55); opacity: 0; transition: opacity .7s ease; }
+  .backdrop.on { opacity: 1; }
+  #shade { position: absolute; top: 0; left: 0; width: 1920px; height: 1080px;
+    background: linear-gradient(90deg, rgba(7,8,11,.96) 0%, rgba(7,8,11,.75) 45%, rgba(7,8,11,.35) 100%),
+                linear-gradient(0deg, rgba(7,8,11,1) 0%, rgba(7,8,11,.0) 60%); }
+
+  /* ---------- top bar ---------- */
+  #topbar { position: absolute; top: 48px; left: 112px; right: 112px; display: flex; justify-content: space-between; align-items: center; }
+  #brand { font-size: 26px; font-weight: 700; letter-spacing: .32em; text-transform: uppercase; }
+  #brand span { color: var(--accent); }
+  #status { display: flex; align-items: center; font-size: 22px; color: var(--muted); }
+  #status .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--dim); margin-right: 12px; }
+  #status.ok .dot { background: #5bd38a; box-shadow: 0 0 12px rgba(91,211,138,.7); }
+  #status.err .dot { background: #ff6b6b; }
+  #clock { font-size: 30px; font-weight: 300; margin-left: 40px; color: var(--ink); }
+
+  /* ---------- hero ---------- */
+  #hero { position: absolute; top: 170px; left: 112px; width: 1100px; }
+  #hero-kicker { font-size: 22px; letter-spacing: .2em; text-transform: uppercase; color: var(--accent); margin-bottom: 18px; height: 28px; }
+  #hero-title { word-break: break-word; font-size: 68px; line-height: 1.1; font-weight: 700; letter-spacing: -.01em; max-height: 76px; overflow: hidden;
+    display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
+  #hero-meta { margin-top: 22px; font-size: 26px; color: var(--muted); }
+  #hero-meta b { color: var(--ink); font-weight: 500; }
+  #hero-meta b.star { color: var(--accent); }
+  #hero-meta .sep { margin: 0 14px; color: var(--dim); }
+  #hero-overview { margin-top: 18px; font-size: 24px; line-height: 1.45; color: #c9ccd1; max-width: 980px; max-height: 70px; overflow: hidden;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  #hero-progress { margin-top: 26px; width: 420px; height: 6px; background: rgba(255,255,255,.18); border-radius: 3px; overflow: hidden; display: none; }
+  #hero-progress div { height: 100%; background: var(--accent); }
+  #hero-actions { margin-top: 30px; font-size: 22px; color: var(--muted); }
+  .key { display: inline-block; min-width: 38px; padding: 4px 12px; margin-right: 10px; border: 2px solid rgba(255,255,255,.35); border-radius: 8px;
+    font-size: 18px; font-weight: 700; text-align: center; color: var(--ink); }
+  .key.yellow { border-color: #ffd23f; color: #ffd23f; }
+  .key.red { border-color: #ff5a5a; color: #ff5a5a; }
+  #hero-actions .act { margin-right: 36px; }
+
+  /* ---------- rows ---------- */
+  #rows { position: absolute; left: 0; top: 560px; width: 1920px; height: 520px; overflow: hidden; }
+  #rows-inner { transition: transform .35s ease; }
+  .row { height: 300px; padding-left: 112px; }
+  .row-title { font-size: 26px; font-weight: 600; margin-bottom: 18px; color: var(--muted); transition: color .2s; }
+  .row.active .row-title { color: var(--ink); }
+  .track { white-space: nowrap; transition: transform .3s ease; }
+  .card { display: inline-block; vertical-align: top; position: relative; width: var(--card-w); height: var(--card-h); margin-right: var(--card-gap);
+    border-radius: 14px; overflow: hidden; background: #1a1d23; transform: scale(1); transition: transform .22s ease, box-shadow .22s ease, opacity .22s;
+    opacity: .62; }
+  .row.active .card { opacity: .9; }
+  .card.focus { transform: scale(1.09); opacity: 1 !important; box-shadow: 0 0 0 4px var(--ink), 0 24px 50px rgba(0,0,0,.6); z-index: 2; }
+  .card img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .4s; }
+  .card img.loaded { opacity: 1; }
+  .card .ph { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+    font-size: 96px; font-weight: 800; color: rgba(255,255,255,.22); }
+  .card .label { position: absolute; left: 0; right: 0; bottom: 0; padding: 44px 18px 14px; font-size: 22px; font-weight: 600;
+    background: linear-gradient(transparent, rgba(0,0,0,.85)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .bar { position: absolute; left: 0; bottom: 0; height: 5px; background: var(--accent); }
+  .card .badge { position: absolute; top: 12px; right: 12px; font-size: 16px; font-weight: 700; padding: 3px 8px; border-radius: 6px;
+    background: rgba(0,0,0,.65); color: var(--ink); letter-spacing: .05em; }
+
+  #devmode { position: absolute; top: 112px; right: 112px; max-width: 760px; padding: 14px 22px; border-radius: 12px;
+    background: rgba(255,181,71,.14); border: 2px solid rgba(255,181,71,.6); color: var(--ink); font-size: 21px; line-height: 1.4; }
+  #devmode.urgent { background: rgba(255,90,90,.18); border-color: #ff5a5a; }
+  #devmode b { color: var(--accent); font-weight: 700; }
+  #empty { position: absolute; top: 600px; left: 112px; font-size: 30px; color: var(--muted); max-width: 1300px; line-height: 1.4; }
+
+  /* ---------- player ---------- */
+  #player { display: none; position: absolute; top: 0; left: 0; width: 1920px; height: 1080px; background: #000; }
+  video { width: 1920px; height: 1080px; background: #000; }
+  .osd { transition: opacity .35s ease; }
+  .osd.hidden { opacity: 0; }
+  #osd-top { position: absolute; top: 0; left: 0; right: 0; padding: 48px 112px 120px; background: linear-gradient(rgba(0,0,0,.8), transparent); }
+  #osd-top .kicker { font-size: 20px; letter-spacing: .22em; text-transform: uppercase; color: var(--accent); }
+  #osd-top .title { font-size: 44px; font-weight: 700; margin-top: 8px; }
+  #osd-bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 140px 112px 64px; background: linear-gradient(transparent, rgba(0,0,0,.9)); }
+  #track { position: relative; height: 10px; background: rgba(255,255,255,.2); border-radius: 5px; }
+  #track .buf { position: absolute; top: 0; left: 0; height: 100%; background: rgba(255,255,255,.28); border-radius: 5px; }
+  #track .fill { position: absolute; top: 0; left: 0; height: 100%; background: var(--accent); border-radius: 5px; }
+  #track .knob { position: absolute; top: -9px; width: 28px; height: 28px; margin-left: -14px; border-radius: 50%; background: var(--ink);
+    box-shadow: 0 0 0 6px rgba(255,181,71,.35); }
+  #track .target { position: absolute; top: -66px; margin-left: -70px; width: 140px; text-align: center; font-size: 26px; font-weight: 700;
+    background: var(--ink); color: #000; border-radius: 8px; padding: 6px 0; display: none; }
+  #times { display: flex; justify-content: space-between; margin-top: 20px; font-size: 26px; color: var(--muted); }
+  #times .now { color: var(--ink); font-weight: 600; }
+  #help { margin-top: 26px; font-size: 20px; color: var(--dim); }
+  #help .act { margin-right: 34px; }
+  #center { position: absolute; top: 440px; left: 860px; width: 200px; height: 200px; border-radius: 50%; background: rgba(0,0,0,.55);
+    display: flex; align-items: center; justify-content: center; opacity: 0; transform: scale(.9); transition: opacity .25s, transform .25s; }
+  #center.on { opacity: 1; transform: scale(1); }
+  #spinner { position: absolute; top: 500px; left: 920px; width: 80px; height: 80px; border-radius: 50%; border: 6px solid rgba(255,255,255,.2);
+    border-top-color: var(--ink); animation: spin 1s linear infinite; display: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #perror { display: none; position: absolute; top: 380px; left: 460px; width: 1000px; padding: 48px 56px; border-radius: 18px; background: rgba(20,22,27,.95);
+    font-size: 30px; line-height: 1.45; }
+  #perror h2 { margin: 0 0 16px; font-size: 38px; }
+  #perror p { margin: 0 0 24px; color: var(--muted); }
+  .key.green { border-color: #4fd17a; color: #4fd17a; }
+  .key.blue { border-color: #5aa2ff; color: #5aa2ff; }
+
+  /* ---------- subtitles ---------- */
+  #subs { position: absolute; left: 160px; right: 160px; bottom: 110px; text-align: center; transition: bottom .35s ease; pointer-events: none; }
+  /* Font, colour, background, outline and position are set by app.js from the viewer's settings. */
+  #subs-text { display: none; padding: 6px 22px; border-radius: 8px; line-height: 1.3; color: #fff; }
+
+  /* ---------- tracks panel ---------- */
+  #tracks { position: absolute; top: 0; right: 0; width: 720px; height: 1080px; background: rgba(12,13,17,.94); padding: 80px 0 60px;
+    transform: translateX(760px); transition: transform .3s ease; }
+  #tracks.on { transform: translateX(0); }
+  #tracks h3 { margin: 0 64px 20px; font-size: 40px; }
+  #tracks-keys { margin: 0 64px 24px; font-size: 19px; color: var(--muted); line-height: 2; }
+  #tracks-list { position: relative; height: 760px; overflow: hidden; }
+  #tracks .th { margin: 26px 64px 10px; font-size: 20px; letter-spacing: .2em; text-transform: uppercase; color: var(--accent); }
+  #tracks .ti { display: flex; align-items: flex-start; margin: 0 40px; padding: 16px 24px; border-radius: 12px; font-size: 28px; cursor: pointer; }
+  #tracks .ti.focus { background: var(--ink); color: #000; }
+  #tracks .ti.off { color: var(--dim); cursor: default; }
+  #tracks .ti.small { font-size: 22px; }
+  #tracks .tv { float: right; margin-left: 20px; font-weight: 600; color: var(--accent); }
+  #tracks .ti.focus .tv { color: #000; }
+  #tracks .tt { flex: 1; }
+  #tracks .check { width: 44px; flex-shrink: 0; font-weight: 700; color: var(--accent); }
+  #tracks .ti.focus .check { color: #000; }
+  #tracks .tn { display: block; font-size: 20px; color: var(--muted); margin-top: 4px; }
+  #tracks .ti.focus .tn { color: #444; }
+  #tracks .tn.warn { color: #ffb547; }
+  #tracks .ti.focus .tn.warn { color: #9a5a00; }
+  #tracks-btn { cursor: pointer; }
+
+  #toast { position: absolute; top: 64px; left: 50%; width: 900px; margin-left: -450px; text-align: center; opacity: 0; transition: opacity .3s; pointer-events: none; }
+  #toast span, #toast { font-size: 28px; font-weight: 600; }
+  #toast.on { opacity: 1; }
+  #toast { color: var(--ink); text-shadow: 0 2px 0 #000; }
+</style>
+</head>
+<body>
+<div id="home">
+  <div class="backdrop" id="bd0"></div>
+  <div class="backdrop" id="bd1"></div>
+  <div id="shade"></div>
+
+  <div id="topbar">
+    <div id="brand">TV<span>·</span>Drop</div>
+    <div style="display:flex;align-items:center">
+      <div id="status"><span class="dot"></span><span id="status-text">Recherche du PC…</span></div>
+      <div id="clock"></div>
+    </div>
+  </div>
+
+  <div id="hero">
+    <div id="hero-kicker"></div>
+    <div id="hero-title"></div>
+    <div id="hero-meta"></div>
+    <div id="hero-overview"></div>
+    <div id="hero-progress"><div></div></div>
+    <div id="hero-actions"></div>
+  </div>
+
+  <div id="devmode" style="display:none"></div>
+  <div id="rows"><div id="rows-inner"></div></div>
+  <div id="empty" style="display:none"></div>
+</div>
+
+<div id="player">
+  <video id="video" preload="auto"></video>
+  <div id="spinner"></div>
+  <div id="center"></div>
+  <div class="osd hidden" id="osd-top"><div class="kicker">En lecture</div><div class="title" id="p-title"></div></div>
+  <div class="osd hidden" id="osd-bottom">
+    <div id="track"><div class="buf"></div><div class="fill"></div><div class="knob"></div><div class="target"></div></div>
+    <div id="times"><span class="now" id="p-now">0:00</span><span id="p-left"></span></div>
+    <div id="help">
+      <span class="act"><span class="key">OK</span>Pause</span>
+      <span class="act"><span class="key">◀ ▶</span>10 s</span>
+      <span class="act"><span class="key">▲</span>+1 min</span>
+      <span class="act"><span class="key red">●</span>Audio</span>
+      <span class="act"><span class="key green">●</span>Sous-titres</span>
+      <span class="act"><span class="key yellow">●</span>ST on/off</span>
+      <span class="act" id="tracks-btn"><span class="key blue">●</span>Pistes</span>
+      <span class="act"><span class="key">↩</span>Retour</span>
+    </div>
+  </div>
+  <div id="subs"><span id="subs-text"></span></div>
+  <div id="toast"></div>
+  <div id="tracks">
+    <h3>Audio et sous-titres</h3>
+    <div id="tracks-keys"><span class="key">OK</span>Choisir &nbsp; <span class="key red">●</span>Audio suivant &nbsp; <span class="key green">●</span>ST suivants<br>
+      <span class="key yellow">●</span>ST on/off &nbsp; <span class="key blue">●</span> ou <span class="key">↩</span>Fermer</div>
+    <div id="tracks-list"></div>
+  </div>
+  <div id="perror"></div>
+</div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

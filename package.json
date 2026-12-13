@@ -1,0 +1,17 @@
+{
+  "name": "tvdrop",
+  "version": "0.6.0",
+  "private": true,
+  "description": "Stream videos from a Mac to an LG webOS TV.",
+  "scripts": {
+    "start": "node pc-server.js",
+    "devmode": "node devmode.js",
+    "devmode-extend": "node devmode.js --extend"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "ssh2": "^1.17.0"
+  }
+}

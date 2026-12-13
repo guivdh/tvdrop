@@ -1,0 +1,41 @@
+{
+  "port": 8765,
+  "listCacheSeconds": 60,
+  "subtitleLanguages": [
+    "fr",
+    "en"
+  ],
+  "opensubtitles": {
+    "apiKey": "${OPENSUBTITLES_API_KEY}",
+    "username": "${OPENSUBTITLES_USERNAME}",
+    "password": "${OPENSUBTITLES_PASSWORD}",
+    "languages": "fr,en"
+  },
+  "sources": [
+    {
+      "id": "films",
+      "name": "Mes films",
+      "module": "local",
+      "options": {
+        "folder": "~/Movies"
+      }
+    },
+    {
+      "id": "mon-api",
+      "name": "Mon API",
+      "module": "json-api",
+      "enabled": false,
+      "options": {
+        "listUrl": "http://localhost:3000/videos",
+        "token": "${MY_API_TOKEN}"
+      }
+    }
+  ],
+  "tmdb": {
+    "apiKey": "${TMDB_API_KEY}",
+    "language": "fr-FR"
+  },
+  "devmode": {
+    "device": "tv"
+  }
+}

@@ -1,0 +1,13 @@
+# Secrets: API keys and tokens
+.env
+.env.*
+!.env.example
+
+# Personal config (copied from tvdrop.config.example.json on first run)
+tvdrop.config.json
+
+# Built TV package, dependencies, macOS
+out/
+node_modules/
+.DS_Store
+
