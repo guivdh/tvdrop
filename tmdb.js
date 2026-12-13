@@ -49,11 +49,30 @@ async function api(route, params) {
 function keyOf(title, year) { return (title || '').toLowerCase().trim() + '|' + (year || ''); }
 const EPISODE = /\bs\d{1,2}\s?e\d{1,3}\b|\b\d{1,2}x\d{2}\b/i;
 
+function norm(t) {
+  return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, 'and')
+    .replace(/[^a-z0-9]+/g, ' ').trim();
+}
+function hasWords(t, want) { const w = ' ' + norm(t) + ' '; return want.split(' ').every((x) => w.indexOf(' ' + x + ' ') >= 0); }
+// Only accept a clear match: same title (local or original), or, when the file
+// name gives a year, a title that starts the same and a year within one.
+function pick(results, title, year) {
+  const want = norm(title);
+  const y = (r) => (r.release_date ? Number(r.release_date.slice(0, 4)) : null);
+  const same = (r) => norm(r.title) === want || norm(r.original_title) === want;
+  const close = (r) => year && y(r) && Math.abs(y(r) - year) <= 1;
+  return results.find((r) => same(r) && (!year || close(r)))
+    || (year && results.find((r) => close(r) && (hasWords(r.title, want) || hasWords(r.original_title, want))))
+    || (!year && results.find(same))
+    || null;
+}
+
 async function lookup(title, year) {
   const lang = cfg.language || 'fr-FR';
-  const search = await api('/search/movie', { query: title, year: year || undefined, language: lang, include_adult: 'false' });
-  let hit = (search.results || [])[0];
-  if (!hit && year) hit = ((await api('/search/movie', { query: title, language: lang, include_adult: 'false' })).results || [])[0];
+  let hit = pick((await api('/search/movie', { query: title, year: year || undefined, language: lang, include_adult: 'false' })).results || [], title, year);
+  if (!hit && year) hit = pick((await api('/search/movie', { query: title, language: lang, include_adult: 'false' })).results || [], title, year);
+  // File names are often in English: "Spirited Away" is "Le Voyage de Chihiro" in French.
+  if (!hit && !/^en/.test(lang)) hit = pick((await api('/search/movie', { query: title, year: year || undefined, language: 'en-US', include_adult: 'false' })).results || [], title, year);
   if (!hit) return null;
   const m = await api('/movie/' + hit.id, { language: lang });
   return {
@@ -119,4 +138,4 @@ function pump() {
   }
 }
 
-module.exports = { init, enabled, enrich };
+module.exports = { init, enabled, enrich, lookup };
