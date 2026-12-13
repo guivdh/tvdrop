@@ -132,13 +132,14 @@ are skipped. Data from a source (e.g. your API's own summary) always wins.
 |---|---|---|
 | OK | Play / resume | Pause |
 | ◀ ▶ | Move | −10 s / +10 s (presses add up) |
-| ▲ | Move | +1 min |
-| ▼ | Move | Tracks menu |
+| ▲ | Move | Settings menu (audio, subtitles, style) |
+| ▼ | Move | Settings menu |
 | Red | Reload the list | Next audio track |
 | Green | | Next subtitles (after the last one: off) |
 | Yellow | Play from the start | Subtitles on / off |
-| Blue | | Tracks menu |
-| ↩ | Quit | Back to the list |
+| Blue | | Settings menu |
+| ⏩ ⏪ | | +1 min / −1 min |
+| ↩ | Quit | Back to the list; in the settings menu, closes it (the only key that does) |
 
 ### Files the TV cannot read
 

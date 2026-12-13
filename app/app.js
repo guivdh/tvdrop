@@ -993,8 +993,8 @@ document.addEventListener('keydown', function (e) {
         if (it.kind === 'style') stepStyle(it.key, d); else if (it.kind === 'resync') toggleResync(); else stepOffset(d);
         openPanel(true);
       }
-      else if (k === KEY.BACK || k === KEY.LEFT) backPanel();
-      else if (k === KEY.BLUE) closePanel();
+      // Only Back closes the menu (or leaves the online search).
+      else if (k === KEY.BACK) backPanel();
       else if (k === KEY.UP) { movePanel(-1); cueHtml = null; renderSubs(); }
       else if (k === KEY.DOWN) { movePanel(1); cueHtml = null; renderSubs(); }
       else if (k === KEY.OK || k === KEY.RIGHT) choosePanel(panel.idx);
@@ -1012,9 +1012,9 @@ document.addEventListener('keydown', function (e) {
     else if (k === KEY.PAUSE) { video.pause(); flashCenter(ICON_PAUSE, true); showOsd(); }
     else if (k === KEY.LEFT) seek(-10);
     else if (k === KEY.RIGHT) seek(10);
-    else if (k === KEY.UP || k === KEY.FF) seek(60);
+    else if (k === KEY.FF) seek(60);
     else if (k === KEY.RW) seek(-60);
-    else if (k === KEY.DOWN || k === KEY.BLUE) openPanel();
+    else if (k === KEY.UP || k === KEY.DOWN || k === KEY.BLUE) openPanel();
     else if (k === KEY.RED) { nextAudio(); showOsd(); }
     else if (k === KEY.GREEN) { nextSub(); showOsd(); }
     else if (k === KEY.YELLOW) { toggleSub(); showOsd(); }
