@@ -276,6 +276,15 @@ const server = http.createServer(async (req, res) => {
           return send(res, 200, { cues, sync: subsync.cached(key, subId) });
         }
         if (!main) return send(res, 200, { status: 'unknown', text: 'pas de piste audio à comparer', offset: 0, ratio: 1 });
+        // ?from=&to=&ratio=&offset=: periodic re-check of the last minutes watched.
+        if (url.searchParams.has('from')) {
+          const base = { ratio: Number(url.searchParams.get('ratio')) || 1, offset: Number(url.searchParams.get('offset')) || 0 };
+          const from = Number(url.searchParams.get('from')) || 0, to = Number(url.searchParams.get('to')) || 0;
+          const w = await subsync.checkWindow(key, target, cues, base, from, to, main.index, main.channels);
+          console.log(`${who} subtitle re-check ${subId} ${Math.round(from / 60)}-${Math.round(to / 60)} min: ` +
+            (w.shift ? `shift ${w.shift > 0 ? '+' : ''}${w.shift} s` : 'no change') + ` (z ${w.z}, p ${w.prom}, ${w.lines} lines): ${item.title}`);
+          return send(res, 200, w);
+        }
         const r = await subsync.check(key, target, subId, cues, info.duration, main.index, main.channels);
         console.log(`${who} subtitle check ${subId}: ${r.text} (z ${r.z}, p ${r.prom}): ${item.title}`);
         return send(res, 200, r);

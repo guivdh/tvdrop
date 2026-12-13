@@ -214,6 +214,13 @@ When a subtitle is turned on, the Mac checks it against the film's dialogue (`su
 Tested on a real film: the right subtitle is recognised, shifts of +7 s or −42 s and
 a 25 fps version are corrected, and random timings are rejected.
 
+**Automatic re-sync.** Every 10 minutes of playback, the lines of the last 10 minutes are checked
+again (±15 s). If the timing has drifted (a scene cut or added in your version), the subtitle is
+shifted, with a "⟳ Sous-titres recalés" message. It only moves when the whole window and its last
+5 minutes agree, by 1 s or more. "Resynchro auto" in the tracks menu turns it off.
+On a real film with a simulated 4 s cut at 50 min, the 60-minute check caught it; a subtitle in sync
+was never moved.
+
 ## LG developer mode
 
 A developer-mode TV removes sideloaded apps when its session (1000 h) runs out. The Mac checks the

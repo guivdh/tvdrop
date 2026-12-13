@@ -195,4 +195,54 @@ async function check(key, target, subId, cues, duration, audioIndex, channels) {
 }
 function cached(key, subId) { return results.get(key + '|' + subId) || null; }
 
-module.exports = { setFfmpeg, voiceMap, check, cached, analyse };
+// ---------- periodic re-check on a window of the film ----------
+// Lines shown between `from` and `to` (film time, with the current correction
+// applied) are slid ±15 s over the voice map. Returns the extra shift they need,
+// only when the answer is clear. Catches drift: a scene cut or added in this version.
+const WIN_SHIFT = 15;
+function analyseWindow(cues, voice, base, from, to) {
+  const n = voice.length;
+  const ratio = base.ratio || 1, off = base.offset || 0;
+  const part = [];
+  for (const c of cues) {
+    const s = c.s * ratio + off, e = c.e * ratio + off;
+    if (s >= from && e <= to) part.push({ s, e });
+  }
+  if (part.length < 25) return { status: 'skip', reason: 'too few lines (' + part.length + ')', lines: part.length };
+  const prefix = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) prefix[i + 1] = prefix[i] + voice[i];
+  const shifts = Math.round(WIN_SHIFT / STEP);
+  const iv = part.map((c) => [Math.round(c.s / STEP), Math.max(Math.round(c.s / STEP) + 1, Math.round(c.e / STEP))]);
+  let total = 0; for (const [a, b] of iv) total += b - a;
+  const sc = new Float64Array(2 * shifts + 1);
+  for (let k = -shifts; k <= shifts; k++) {
+    let sum = 0;
+    for (const [a0, b0] of iv) { const a = Math.max(0, a0 + k), b = Math.min(n, b0 + k); if (b > a) sum += prefix[b] - prefix[a]; }
+    sc[k + shifts] = sum / total;
+  }
+  let bi = 0; for (let i = 1; i < sc.length; i++) if (sc[i] > sc[bi]) bi = i;
+  let mean = 0; for (const v of sc) mean += v; mean /= sc.length;
+  let sd = 0; for (const v of sc) sd += (v - mean) * (v - mean); sd = Math.sqrt(sd / sc.length) || 1e-9;
+  let second = -Infinity;
+  for (let i = 0; i < sc.length; i++) if (Math.abs(i - bi) * STEP >= 3 && sc[i] > second) second = sc[i];
+  const z = (sc[bi] - mean) / sd, prom = (sc[bi] - mean) / ((second - mean) || 1e-9);
+  const delta = Math.round((bi - shifts) * STEP * 10) / 10;
+  // A window gives a weaker signal than the whole film: ask for a clear peak.
+  const clear = z >= 3.3 && prom >= 1.4;
+  return { status: clear ? 'ok' : 'unclear', delta: clear ? delta : 0, raw: delta, z: Math.round(z * 10) / 10, prom: Math.round(prom * 100) / 100, lines: part.length };
+}
+// Shift only when the whole window and its last 5 minutes agree, and by 1 s or more
+// (smaller differences are normal jitter between lines and speech).
+function recheck(cues, voice, base, from, to) {
+  const all = analyseWindow(cues, voice, base, from, to);
+  if (all.status !== 'ok' || Math.abs(all.delta) < 1) return Object.assign(all, { shift: 0 });
+  const last = analyseWindow(cues, voice, base, Math.max(from, to - 300), to);
+  const agree = last.status !== 'skip' && Math.abs(last.raw - all.delta) <= 0.8;
+  return Object.assign(all, { shift: agree ? all.delta : 0, confirm: last.raw });
+}
+async function checkWindow(key, target, cues, base, from, to, audioIndex, channels) {
+  const voice = await voiceMap(key, target, audioIndex, channels);
+  return recheck(cues, voice, base, from, to);
+}
+
+module.exports = { setFfmpeg, voiceMap, check, cached, analyse, analyseWindow, recheck, checkWindow };

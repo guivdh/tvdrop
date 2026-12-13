@@ -554,6 +554,38 @@ function applySync(id, r, quiet) {
   if (!quiet || r.status !== 'ok') toast((r.status === 'ok' ? '✓ ' : r.status === 'fixed' ? '⟳ ' : '⚠ ') + r.text.charAt(0).toUpperCase() + r.text.slice(1));
   if (panel && panel.mode === 'main') openPanel(true);
 }
+// ---------- automatic re-sync every 10 minutes of playback ----------
+// The Mac re-checks the lines of the last 10 minutes against the dialogue and
+// answers with an extra shift when the timing has drifted (a cut or added scene).
+var RESYNC_EVERY = 600;
+var resyncWatched = 0, resyncLast = null, resyncBusy = false;
+function resyncOn() { return localStorage.getItem('tvdrop.resync') !== 'off'; }
+setInterval(function () {
+  if (!current || video.paused || seekTarget !== null) { resyncLast = null; return; }
+  var p = pos();
+  // Count only real playback time (seeking resets the counter).
+  if (resyncLast !== null && p > resyncLast && p - resyncLast < 5) resyncWatched += p - resyncLast;
+  else if (resyncLast !== null) resyncWatched = 0;
+  resyncLast = p;
+  if (resyncWatched < RESYNC_EVERY) return;
+  resyncWatched = 0;
+  var r = syncInfo[subSel];
+  if (!resyncOn() || !subSel || resyncBusy || !r || r.status === 'nomatch' || r.status === 'unknown') return;
+  resyncBusy = true;
+  var key = current.key, id = subSel;
+  var url = serverBase + '/api/subsync/' + encodeURIComponent(key) + '?id=' + encodeURIComponent(id) +
+    '&from=' + Math.max(0, Math.floor(p - RESYNC_EVERY)) + '&to=' + Math.floor(p) +
+    '&ratio=' + (r.ratio || 1) + '&offset=' + ((r.offset || 0) + manualOffset());
+  fetchJson(url, 60000).then(function (w) {
+    resyncBusy = false;
+    if (!current || current.key !== key || subSel !== id || !w.shift) return;
+    r.offset = Math.round(((r.offset || 0) + w.shift) * 10) / 10;
+    r.resyncs = (r.resyncs || 0) + 1;
+    rebuildCues();
+    toast('⟳ Sous-titres recalés de ' + fmtOffset(w.shift));
+  }).catch(function () { resyncBusy = false; });
+}, 1000);
+
 // Final timing = automatic fix from the Mac (speed, shift) + the viewer's own shift.
 function manualKey() { return 'tvdrop.suboff.' + (current ? current.key : '') + '|' + subSel; }
 function manualOffset() { return subSel ? Number(localStorage.getItem(manualKey())) || 0 : 0; }
@@ -610,6 +642,10 @@ function stepStyle(k, d) {
   localStorage.setItem('tvdrop.substyle', JSON.stringify(st));
   applySubStyle();
   cueHtml = null; renderSubs();
+}
+function toggleResync() {
+  localStorage.setItem('tvdrop.resync', resyncOn() ? 'off' : 'on');
+  toast(resyncOn() ? 'Resynchro auto activée' : 'Resynchro auto désactivée');
 }
 function stepOffset(d) {
   if (!subSel) return toast('Active d’abord des sous-titres');
@@ -673,6 +709,8 @@ function openPanel(keepIdx) {
   var auto = syncInfo[subSel];
   items.push({ kind: 'offset', text: 'Décalage', value: subSel ? fmtOffset(manualOffset()) : '—',
     note: subSel ? (manualOffset() > 0 ? 'texte plus tard' : manualOffset() < 0 ? 'texte plus tôt' : '◀ ▶ par 0,25 s') + (auto && auto.offset ? ' · en plus de la correction auto (' + fmtOffset(auto.offset) + ')' : '') : 'aucun sous-titre actif' });
+  items.push({ kind: 'resync', text: 'Resynchro auto', value: resyncOn() ? 'Toutes les 10 min' : 'Désactivée',
+    note: auto && auto.resyncs ? 'recalés ' + auto.resyncs + ' fois pendant ce film' : 'recale si la synchro dérive en cours de film' });
   var st = subStyle();
   STYLE_ORDER.forEach(function (k) { items.push({ kind: 'style', key: k, text: STYLE_OPTS[k].label, value: styleValue(k, st[k])[1] }); });
   items.push({ kind: 'reset', text: 'Style par défaut' });
@@ -699,7 +737,7 @@ function renderPanel() {
     if (it.head) return '<div class="th">' + esc(it.head) + '</div>';
     return '<div class="ti' + (i === panel.idx ? ' focus' : '') + (it.disabled ? ' off' : '') + (it.small ? ' small' : '') + '" data-i="' + i + '">' +
       '<span class="check">' + (it.on ? '✓' : '') + '</span><span class="tt">' + esc(it.text) +
-      (it.value !== undefined && (it.kind === 'style' || it.kind === 'offset') ? '<span class="tv">◀ ' + esc(it.value) + ' ▶</span>' : '') +
+      (it.value !== undefined && (it.kind === 'style' || it.kind === 'offset' || it.kind === 'resync') ? '<span class="tv">◀ ' + esc(it.value) + ' ▶</span>' : '') +
       (it.note ? '<span class="tn' + (it.warn ? ' warn' : '') + '">' + esc(it.note) + '</span>' : '') + '</span></div>';
   }).join('');
   var el = $('tracks-list').querySelector('.focus');
@@ -766,6 +804,7 @@ function choosePanel(i) {
   panel.idx = i;
   if (it.kind === 'style') { stepStyle(it.key, 1); return openPanel(true); }
   if (it.kind === 'offset') { stepOffset(1); return openPanel(true); }
+  if (it.kind === 'resync') { toggleResync(); return openPanel(true); }
   if (it.kind === 'reset') { localStorage.removeItem('tvdrop.substyle'); applySubStyle(); cueHtml = null; renderSubs(); toast('Style par défaut'); return openPanel(true); }
   if (it.kind === 'search') return searchOnline();
   if (it.kind === 'online') return downloadOnline(it.value);
@@ -790,6 +829,7 @@ function play(f, fromStart) {
   var r = getResume(f.key);
   trackInfo = null; audioSel = 0; subSel = null; cues = []; rawCues = []; cueHtml = ''; syncInfo = {};
   remuxMode = false; remuxConvert = false; offset = 0; videoMode = 'copy'; triedConvert = false;
+  resyncWatched = 0; resyncLast = null;
   $('subs-text').innerHTML = ''; $('subs-text').style.display = 'none';
   $('home').style.display = 'none';
   $('player').style.display = 'block';
@@ -911,10 +951,10 @@ document.addEventListener('keydown', function (e) {
   if (current) {
     if (panel) {
       var it = panel.items[panel.idx] || {};
-      var adj = panel.mode === 'main' && (it.kind === 'style' || it.kind === 'offset');
+      var adj = panel.mode === 'main' && (it.kind === 'style' || it.kind === 'offset' || it.kind === 'resync');
       if (adj && (k === KEY.LEFT || k === KEY.RIGHT)) {
         var d = k === KEY.LEFT ? -1 : 1;
-        if (it.kind === 'style') stepStyle(it.key, d); else stepOffset(d);
+        if (it.kind === 'style') stepStyle(it.key, d); else if (it.kind === 'resync') toggleResync(); else stepOffset(d);
         openPanel(true);
       }
       else if (k === KEY.BACK || k === KEY.LEFT) backPanel();
