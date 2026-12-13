@@ -146,41 +146,106 @@ function analyse(cues, voice, duration) {
   if (best !== plain && best.score - plain.score < 0.03) best = plain;
 
   // Tuned on a real film: right subtitle z ≈ 8, prominence ≈ 2; random timings z ≈ 3, prominence ≈ 1.2.
-  const confident = best.z >= 4 && best.prom >= 1.35;
+  let confident = best.z >= 4 && best.prom >= 1.35;
   const fixed = { offset: Math.round(best.offset * 10) / 10, ratio: best.ratio };
   const endAfter = last * fixed.ratio + fixed.offset;
   if (endAfter > filmLen + 60) issues.push('finit ' + Math.round((endAfter - filmLen) / 60) + ' min après le film');
   if (endAfter < filmLen * 0.6) issues.push('s’arrête à ' + Math.round(endAfter / filmLen * 100) + ' % du film');
-  // Drift: first and second half should need the same shift.
-  if (confident && cues.length >= 40) {
-    const local = (part) => {
-      const sc = scores(prefix, n, part.map((c) => ({ s: c.s * fixed.ratio + fixed.offset, e: c.e * fixed.ratio + fixed.offset })), 1);
-      let bi = shifts;
-      for (let i = shifts - 150; i <= shifts + 150; i++) if (sc[i] > sc[bi]) bi = i;
-      return (bi - shifts) * STEP;
-    };
-    const h = cues.length >> 1;
-    const d = Math.abs(local(cues.slice(0, h)) - local(cues.slice(h)));
-    if (d > 1.5) issues.push('décalage qui varie de ' + d.toFixed(1).replace('.', ',') + ' s en cours de film');
+  // Timing along the film: subtitles often jump at a reel change or a cut scene.
+  let segments = confident ? timingMap(cues, voice, prefix, fixed) : [];
+  // A subtitle with a big jump splits the global peak and can look unsure: if most
+  // 5-minute windows still line up clearly, it is the right subtitle with parts.
+  if (!confident && best.z >= 2.5) {
+    const trial = timingMap(cues, voice, prefix, fixed);
+    if (trial.length > 1 && timingMap.reliable >= 0.6) { confident = true; segments = trial; }
+  }
+  if (segments.length === 1) {
+    // One part only: fold its fine shift into the global one.
+    fixed.offset = Math.round((fixed.offset + segments[0].shift) * 10) / 10;
+    segments.length = 0;
   }
   let status, text;
   if (!confident) {
     status = 'nomatch';
     text = 'synchro incertaine : sans doute pas la même version';
-  } else if (Math.abs(fixed.offset) < 0.8 && fixed.ratio === 1) {
+  } else if (Math.abs(fixed.offset) < 0.4 && fixed.ratio === 1 && !segments.length) {
     status = 'ok'; text = 'synchro OK';
     fixed.offset = 0;
   } else {
     status = 'fixed';
     const parts = [];
     if (fixed.ratio !== 1) parts.push('vitesse ' + (fixed.ratio > 1 ? '+' : '') + ((fixed.ratio - 1) * 100).toFixed(1).replace('.', ',') + ' %');
-    if (Math.abs(fixed.offset) >= 0.8) parts.push('décalage ' + (fixed.offset > 0 ? '+' : '') + fixed.offset.toFixed(1).replace('.', ',') + ' s');
+    if (segments.length) parts.push('décalage variable en ' + segments.length + ' parties');
+    else if (Math.abs(fixed.offset) >= 0.4) parts.push('décalage ' + (fixed.offset > 0 ? '+' : '') + fixed.offset.toFixed(1).replace('.', ',') + ' s');
     text = 'corrigé : ' + parts.join(', ');
   }
   if (issues.length && status !== 'nomatch') { status = status === 'ok' ? 'warn' : status; text += ' · ' + issues.join(', '); }
   else if (issues.length) text += ' · ' + issues.join(', ');
-  return { status, text, offset: confident ? fixed.offset : 0, ratio: confident ? fixed.ratio : 1, z: Math.round(best.z * 10) / 10, score: Math.round(best.score * 100) / 100,
+  return { status, text, offset: confident ? fixed.offset : 0, ratio: confident ? fixed.ratio : 1, segments, z: Math.round(best.z * 10) / 10, score: Math.round(best.score * 100) / 100,
     prom: Math.round(best.prom * 100) / 100, raw: { offset: Math.round(best.offset * 10) / 10, ratio: best.ratio } };
+}
+
+// ---------- timing map ----------
+// Measures the shift every minute (5-minute windows, ±15 s) on top of the global
+// fix, then cuts the film into parts of constant shift. Each jump is placed at the
+// pause between two lines that fits the dialogue best. Returns
+// [{ at: film time where the part starts, shift: seconds to add }], or [] if flat.
+function timingMap(cues, voice, prefix, base) {
+  const n = voice.length, L = n * STEP, HALF = 150, EVERY = 60;
+  const pts = [];
+  for (let c = HALF; c <= L - HALF; c += EVERY) {
+    const w = analyseWindow(cues, voice, base, c - HALF, c + HALF);
+    pts.push({ c, v: w.status === 'ok' ? w.raw : null });
+  }
+  const good = pts.filter((p) => p.v !== null);
+  timingMap.reliable = pts.length ? good.length / pts.length : 0;
+  if (good.length < 3) return [];
+  // Median of 3 to drop lone outliers.
+  const med = (a) => { const b = a.slice().sort((x, y) => x - y); return b[b.length >> 1]; };
+  good.forEach((p, i) => { p.m = med([good[Math.max(0, i - 1)].v, p.v, good[Math.min(good.length - 1, i + 1)].v]); });
+
+  // Greedy cut: a new part starts when two measures in a row leave the current part by > 0.5 s.
+  const parts = [{ first: 0, vals: [] }];
+  for (let i = 0; i < good.length; i++) {
+    const cur = parts[parts.length - 1];
+    const ref = cur.vals.length ? med(cur.vals) : null;
+    const nx = good[i + 1];
+    if (ref !== null && cur.vals.length >= 2 && Math.abs(good[i].m - ref) > 0.5 && nx && Math.abs(nx.m - ref) > 0.5 && Math.abs(nx.m - good[i].m) <= 0.5) {
+      parts.push({ first: i, vals: [good[i].m] });
+    } else cur.vals.push(good[i].m);
+  }
+  let segs = parts.map((p) => ({ i: p.first, shift: Math.round(med(p.vals) * 10) / 10 }));
+  // Merge neighbours closer than 0.4 s.
+  segs = segs.filter((sg, k) => k === 0 || Math.abs(sg.shift - segs[k - 1].shift) >= 0.4);
+  if (segs.length === 1) return [{ at: 0, shift: segs[0].shift }];
+
+  // Place each jump at the gap between lines that fits best.
+  const at = (c) => ({ s: c.s * base.ratio + base.offset, e: c.e * base.ratio + base.offset });
+  const placed = cues.map(at);
+  const sum = (list, shift) => {
+    let t = 0;
+    for (const c of list) {
+      const a = Math.max(0, Math.round((c.s + shift) / STEP)), b = Math.min(n, Math.max(a + 1, Math.round((c.e + shift) / STEP)));
+      if (b > a) t += prefix[b] - prefix[a];
+    }
+    return t;
+  };
+  const out = [{ at: 0, shift: segs[0].shift }];
+  for (let k = 1; k < segs.length; k++) {
+    const before = segs[k - 1].shift, after = segs[k].shift;
+    const hi = good[segs[k].i].c, lo = Math.max(out[out.length - 1].at, good[Math.max(0, segs[k].i - 1)].c - HALF);
+    // Same lines for every candidate: those of the search zone, each with the
+    // shift of its side of the candidate jump.
+    const zone = placed.filter((c) => c.s >= lo - 60 && c.e <= hi + 60);
+    let bestT = hi - HALF, bestScore = -Infinity;
+    for (let j = 0; j <= zone.length; j++) {
+      const T = j === 0 ? lo - 60 : j === zone.length ? hi + 60 : (zone[j - 1].e + zone[j].s) / 2;
+      const sc = sum(zone.slice(0, j), before) + sum(zone.slice(j), after);
+      if (sc > bestScore) { bestScore = sc; bestT = T; }
+    }
+    out.push({ at: Math.round(bestT * 10) / 10, shift: after });
+  }
+  return out;
 }
 
 // ---------- results cache (per subtitle) ----------
@@ -208,7 +273,7 @@ function analyseWindow(cues, voice, base, from, to) {
     const s = c.s * ratio + off, e = c.e * ratio + off;
     if (s >= from && e <= to) part.push({ s, e });
   }
-  if (part.length < 25) return { status: 'skip', reason: 'too few lines (' + part.length + ')', lines: part.length };
+  if (part.length < 15) return { status: 'skip', reason: 'too few lines (' + part.length + ')', lines: part.length };
   const prefix = new Float64Array(n + 1);
   for (let i = 0; i < n; i++) prefix[i + 1] = prefix[i] + voice[i];
   const shifts = Math.round(WIN_SHIFT / STEP);
@@ -231,13 +296,13 @@ function analyseWindow(cues, voice, base, from, to) {
   const clear = z >= 3.3 && prom >= 1.4;
   return { status: clear ? 'ok' : 'unclear', delta: clear ? delta : 0, raw: delta, z: Math.round(z * 10) / 10, prom: Math.round(prom * 100) / 100, lines: part.length };
 }
-// Shift only when the whole window and its last 5 minutes agree, and by 1 s or more
-// (smaller differences are normal jitter between lines and speech).
+// Shift only when the whole window and its last 5 minutes agree, and by 0.5 s or more
+// (below that, the gap is jitter between lines and speech, and nobody notices it).
 function recheck(cues, voice, base, from, to) {
   const all = analyseWindow(cues, voice, base, from, to);
-  if (all.status !== 'ok' || Math.abs(all.delta) < 1) return Object.assign(all, { shift: 0 });
+  if (all.status !== 'ok' || Math.abs(all.delta) < 0.5) return Object.assign(all, { shift: 0 });
   const last = analyseWindow(cues, voice, base, Math.max(from, to - 300), to);
-  const agree = last.status !== 'skip' && Math.abs(last.raw - all.delta) <= 0.8;
+  const agree = last.status !== 'skip' && Math.abs(last.raw - all.delta) <= 0.5;
   return Object.assign(all, { shift: agree ? all.delta : 0, confirm: last.raw });
 }
 async function checkWindow(key, target, cues, base, from, to, audioIndex, channels) {

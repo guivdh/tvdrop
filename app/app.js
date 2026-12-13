@@ -563,36 +563,70 @@ function resyncOn() { return localStorage.getItem('tvdrop.resync') !== 'off'; }
 setInterval(function () {
   if (!current || video.paused || seekTarget !== null) { resyncLast = null; return; }
   var p = pos();
-  // Count only real playback time (seeking resets the counter).
-  if (resyncLast !== null && p > resyncLast && p - resyncLast < 5) resyncWatched += p - resyncLast;
-  else if (resyncLast !== null) resyncWatched = 0;
+  // Count real playback time. A jump (seek) restarts the count; a stall
+  // (buffering, position unchanged) does not.
+  if (resyncLast !== null) {
+    var d = p - resyncLast;
+    if (d > 0 && d < 5) resyncWatched += d;
+    else if (Math.abs(d) >= 5) resyncWatched = 0;
+  }
   resyncLast = p;
   if (resyncWatched < RESYNC_EVERY) return;
   resyncWatched = 0;
+  if (resyncOn()) runResync(false);
+}, 1000);
+// Ask the Mac to re-check the last 10 minutes (or what has been watched so far).
+function runResync(manual) {
   var r = syncInfo[subSel];
-  if (!resyncOn() || !subSel || resyncBusy || !r || r.status === 'nomatch' || r.status === 'unknown') return;
+  if (!subSel) { if (manual) toast('Active d’abord des sous-titres'); return; }
+  if (resyncBusy) return;
+  if (!r || r.status === 'unknown') { if (manual) toast('Vérification de la synchro en cours…'); return; }
+  if (r.status === 'nomatch' && !manual) return;
+  var p = pos();
+  var from = Math.max(0, Math.floor(p - RESYNC_EVERY));
+  if (p - from < 120) { if (manual) toast('Regarde au moins 2 minutes avant de resynchroniser'); return; }
   resyncBusy = true;
+  if (manual) toast('Resynchronisation…');
   var key = current.key, id = subSel;
   var url = serverBase + '/api/subsync/' + encodeURIComponent(key) + '?id=' + encodeURIComponent(id) +
-    '&from=' + Math.max(0, Math.floor(p - RESYNC_EVERY)) + '&to=' + Math.floor(p) +
-    '&ratio=' + (r.ratio || 1) + '&offset=' + ((r.offset || 0) + manualOffset());
+    '&from=' + from + '&to=' + Math.floor(p) +
+    '&ratio=' + (r.ratio || 1) + '&offset=' + ((r.offset || 0) + manualOffset() + segShiftAt(r, p - (r.offset || 0)));
   fetchJson(url, 60000).then(function (w) {
     resyncBusy = false;
-    if (!current || current.key !== key || subSel !== id || !w.shift) return;
-    r.offset = Math.round(((r.offset || 0) + w.shift) * 10) / 10;
+    if (!current || current.key !== key || subSel !== id) return;
+    if (!w.shift) { if (manual) toast(w.status === 'ok' ? '✓ Synchro OK sur les dernières minutes' : 'Synchro difficile à mesurer ici (peu de dialogues ?)'); return; }
+    // From the window's start on: add a part to the timing map (earlier lines keep theirs).
+    var at = Math.max(0, p - RESYNC_EVERY);
+    var segs = (r.segments || [{ at: 0, shift: 0 }]).filter(function (sg) { return sg.at < at; });
+    if (!segs.length) segs = [{ at: 0, shift: 0 }];
+    segs.push({ at: at, shift: Math.round((segShiftAt(r, at) + w.shift) * 10) / 10 });
+    r.segments = segs;
     r.resyncs = (r.resyncs || 0) + 1;
     rebuildCues();
     toast('⟳ Sous-titres recalés de ' + fmtOffset(w.shift));
-  }).catch(function () { resyncBusy = false; });
-}, 1000);
+    if (panel && panel.mode === 'main') openPanel(true);
+  }).catch(function () { resyncBusy = false; if (manual) toast('Resynchronisation impossible'); });
+}
 
 // Final timing = automatic fix from the Mac (speed, shift) + the viewer's own shift.
 function manualKey() { return 'tvdrop.suboff.' + (current ? current.key : '') + '|' + subSel; }
 function manualOffset() { return subSel ? Number(localStorage.getItem(manualKey())) || 0 : 0; }
+// segments: [{ at, shift }] from the Mac's timing map (jumps inside the film).
+function segShiftAt(r, t) {
+  var segs = r && r.segments, v = 0;
+  if (!segs) return 0;
+  for (var i = 0; i < segs.length && segs[i].at <= t; i++) v = segs[i].shift;
+  return v;
+}
 function rebuildCues() {
   var r = syncInfo[subSel] || {};
   var ratio = r.ratio || 1, off = (r.offset || 0) + manualOffset();
-  cues = ratio === 1 && !off ? rawCues : rawCues.map(function (c) { return { s: c.s * ratio + off, e: c.e * ratio + off, t: c.t }; });
+  var segs = r.segments && r.segments.length;
+  cues = ratio === 1 && !off && !segs ? rawCues : rawCues.map(function (c) {
+    var s0 = c.s * ratio + (r.offset || 0);
+    var d = off + (segs ? segShiftAt(r, s0) : 0);
+    return { s: c.s * ratio + d, e: c.e * ratio + d, t: c.t };
+  }).sort(function (a, b) { return a.s - b.s; });
   cueHtml = null;
   renderSubs();
 }
@@ -709,6 +743,7 @@ function openPanel(keepIdx) {
   var auto = syncInfo[subSel];
   items.push({ kind: 'offset', text: 'Décalage', value: subSel ? fmtOffset(manualOffset()) : '—',
     note: subSel ? (manualOffset() > 0 ? 'texte plus tard' : manualOffset() < 0 ? 'texte plus tôt' : '◀ ▶ par 0,25 s') + (auto && auto.offset ? ' · en plus de la correction auto (' + fmtOffset(auto.offset) + ')' : '') : 'aucun sous-titre actif' });
+  items.push({ kind: 'resyncnow', text: 'Resynchroniser maintenant', note: 'sur les 10 dernières minutes' });
   items.push({ kind: 'resync', text: 'Resynchro auto', value: resyncOn() ? 'Toutes les 10 min' : 'Désactivée',
     note: auto && auto.resyncs ? 'recalés ' + auto.resyncs + ' fois pendant ce film' : 'recale si la synchro dérive en cours de film' });
   var st = subStyle();
@@ -805,6 +840,7 @@ function choosePanel(i) {
   if (it.kind === 'style') { stepStyle(it.key, 1); return openPanel(true); }
   if (it.kind === 'offset') { stepOffset(1); return openPanel(true); }
   if (it.kind === 'resync') { toggleResync(); return openPanel(true); }
+  if (it.kind === 'resyncnow') { runResync(true); return; }
   if (it.kind === 'reset') { localStorage.removeItem('tvdrop.substyle'); applySubStyle(); cueHtml = null; renderSubs(); toast('Style par défaut'); return openPanel(true); }
   if (it.kind === 'search') return searchOnline();
   if (it.kind === 'online') return downloadOnline(it.value);

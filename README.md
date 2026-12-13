@@ -214,12 +214,19 @@ When a subtitle is turned on, the Mac checks it against the film's dialogue (`su
 Tested on a real film: the right subtitle is recognised, shifts of +7 s or −42 s and
 a 25 fps version are corrected, and random timings are rejected.
 
-**Automatic re-sync.** Every 10 minutes of playback, the lines of the last 10 minutes are checked
-again (±15 s). If the timing has drifted (a scene cut or added in your version), the subtitle is
-shifted, with a "⟳ Sous-titres recalés" message. It only moves when the whole window and its last
-5 minutes agree, by 1 s or more. "Resynchro auto" in the tracks menu turns it off.
-On a real film with a simulated 4 s cut at 50 min, the 60-minute check caught it; a subtitle in sync
-was never moved.
+**Timing map.** Subtitles often jump inside a film (a reel change in the original release, a scene
+cut or added in your version), so one global shift is not enough. Right after the global check, the
+Mac measures the shift every minute along the whole film (5-minute windows, ±15 s), cuts the film
+into parts of constant shift (parts closer than 0.4 s are merged), and places each jump at the pause
+between two lines that fits the dialogue best. The TV applies each part's shift to its lines before
+they show. A subtitle with a big jump is still recognised as the right one when most windows line up.
+Tested on a real film: a real 1 s jump at 53 min was found, simulated cuts at 20, 25 and 70 min were
+placed within 20 s, and none of 20 random subtitles was accepted.
+
+**Automatic re-sync**, as a safety net: every 10 minutes of playback (stalls do not reset the count,
+seeking does), the last 10 minutes are checked again and a new part is added from there if they
+drifted by 0.5 s or more (the whole window and its last 5 minutes must agree). "Resynchroniser
+maintenant" in the tracks menu runs it at once; "Resynchro auto" turns it off.
 
 ## LG developer mode
 
